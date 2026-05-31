@@ -13,8 +13,8 @@ class DataCleaner:
         df['title'] = df['title'].str.replace(r'\(\d{4}\)', '', regex=True).str.strip()
         df['genres'] = df['genres'].str.replace('|', ' ')
         
-        if not tags_df.empty:
-            tags_grouped = tags_df.groupby('movieId')['tag'].apply(lambda x: ' '.join(x.astype(str))).reset_index()
+        if not tags_df.empty and 'tag' in tags_df.columns:
+            tags_grouped = tags_df.dropna(subset=['tag']).groupby('movieId')['tag'].apply(lambda x: ' '.join(x.astype(str))).reset_index()
             df = pd.merge(df, tags_grouped, on='movieId', how='left')
             df['tag'] = df['tag'].fillna('')
         else:
