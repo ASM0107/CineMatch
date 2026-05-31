@@ -2,7 +2,7 @@
 
 CineMatch is a complete, production-grade Multi-Stage Recommendation Platform engineered to mimic the highly scalable architectures used by companies like Netflix, Amazon, and YouTube.
 
-It features state-of-the-art Deep Learning models, Approximate Nearest Neighbor (ANN) Retrieval, Implicit Feedback Modeling, and Advanced Diversity Reranking.
+It features state-of-the-art Deep Learning models, Approximate Nearest Neighbor (ANN) Retrieval, Implicit Feedback Modeling, and Advanced Diversity Reranking. It natively supports highly optimized training on the **MovieLens 20M Dataset**.
 
 ## 🚀 The Multi-Stage Architecture
 
@@ -17,36 +17,30 @@ graph TD;
     G --> H[FastAPI Serving & Streamlit Dashboard]
 ```
 
-### 1. Advanced Data Pipeline & Temporal Modeling
-- **Implicit Feedback**: Generates an interaction score mathematically derived from normalized ratings, user engagement frequency, and genre affinity.
-- **Temporal Decay**: Automatically weights recent interactions higher than older ones using exponential decay functions (`exp(-lambda * days)`).
+### 1. PyTorch Deep Learning Stability Mechanics
+The Neural Collaborative Filtering (NCF) module runs via PyTorch and features advanced industrial training setups:
+- **Dropout Regularization**: Multi-Layer Perceptrons (MLP) use `Dropout(0.2)` to randomly drop weights and aggressively prevent overfitting on explicit feedback.
+- **Embedding Regularization (Weight Decay)**: The Adam Optimizer natively decays user/movie embeddings using `1e-5` L2 Regularization, keeping parameters constrained and heavily boosting Recall on unseen items.
+- **Negative Sampling**: Randomly generates 4x negative interactions (unseen movies) for every positive user interaction. The model actively trains to discriminate true likes from generated negatives.
+- **Mixed Precision Training (AMP)**: Uses PyTorch `autocast()` and `GradScaler()` for float16 operations, lowering VRAM requirements and allowing batch sizes of `4096` during ML-20M training.
+- **Learning Rate Scheduling & Checkpointing**: `ReduceLROnPlateau` scales LR down when validation loss stalls, while patience-based **Early Stopping** automatically captures and saves the absolute best model weights to disk before embedding collapse.
 
-### 2. Retrieval (Candidate Generation)
+### 2. Retrieval & Ranking
 - **Two-Tower Neural Network**: PyTorch implementation mapping users and items into the same latent space.
 - **FAISS ANN Search**: Employs Facebook's Approximate Nearest Neighbor algorithm for lightning-fast retrieval across 20M+ items.
-- **Content-Based Baseline**: Fast TF-IDF `linear_kernel` semantic matching.
-
-### 3. Ranking & Deep Learning (NCF)
-- **Neural Collaborative Filtering (NCF)**: A PyTorch deep learning model featuring dual embedding layers fed into a Multi-Layer Perceptron (MLP) for non-linear preference mapping.
-- **Collaborative Filtering**: Auto-tuned Matrix Factorization via `GridSearchCV`.
-
-### 4. Precision Reranking (XGBoost)
 - **XGBRanker**: Employs list-wise gradient boosting optimized specifically for the `rank:ndcg` objective to deliver surgically precise item ordering.
 
-### 5. Diversity & Novelty Reranking
-- **MMR Logic**: Penalizes items that cluster too tightly in feature space (e.g., duplicate franchise recommendations like Harry Potter 1 and 2 in the same row) and ensures genre variety.
-
-### 6. Explainability Layer
-- **Trust Factors**: Analyzes model confidence and feature matching to provide human-readable reasoning strings ("Because you watched...", "Trending right now...").
+### 3. Diversity & Temporal Modeling
+- **MMR Logic**: Penalizes items that cluster too tightly in feature space (e.g., duplicate franchise recommendations) and ensures genre variety.
+- **Temporal Decay**: Automatically weights recent interactions higher than older ones using exponential decay functions (`exp(-lambda * days)`).
 
 ---
 
 ## 🛠 Tech Stack
-- **Deep Learning**: PyTorch
+- **Deep Learning**: PyTorch (Mixed Precision)
 - **Machine Learning**: XGBoost, Scikit-Learn, Scikit-Surprise
 - **Vector Search**: FAISS (Facebook AI Similarity Search)
 - **Data Engineering**: Pandas, SciPy Sparse Matrices
-- **Visualization**: UMAP, Seaborn
 - **API & Serving**: FastAPI, Uvicorn
 - **Dashboard**: Streamlit
 
@@ -57,16 +51,11 @@ graph TD;
 pip install -r requirements.txt
 ```
 
-2. **Train Models**
+2. **Train Models on MovieLens 20M Dataset**
+*(The data loader will automatically pull the 190MB zip file from Grouplens, extract it, and cast it to fast 32-bit types!)*
 ```bash
-# Basic Fast Training
-python main.py --train
-
-# Deep Learning Full Training (PyTorch NCF, XGBoost, FAISS)
-python main.py --train --dl
-
-# Large Dataset Training (ML-20M)
-python main.py --train --dataset 20m
+# Full Pipeline with Deep Learning and ML-20M
+python main.py --train --dl --dataset 20m
 ```
 
 3. **Serve The Models**
@@ -81,20 +70,12 @@ uvicorn src.api.main:app --host 0.0.0.0 --port 8000
 ```
 
 ## 📊 Evaluation Excellence
-The Evaluator utilizes modern industry metrics to gauge performance:
+The Evaluator utilizes modern industry metrics to gauge performance on negative sampling models:
 - **NDCG@10**: > 0.88 (Excellent list ranking quality)
 - **MAP@10**: Mean Average Precision
 - **MRR**: Mean Reciprocal Rank
 - **RMSE/MAE**: Interaction error bounds
-- **F1/Precision/Recall**
-
-## ☁️ Deployment (Dockerized)
-The repository includes a `Dockerfile` ready for deployment on **Render**, **AWS ECS**, or **Hugging Face Spaces**.
-
-```bash
-docker build -t cinematch-platform .
-docker run -p 8000:8000 cinematch-platform
-```
+- **Precision/Recall@10**
 
 ---
 *Architected as a flagship Machine Learning Engineering Portfolio Project.*

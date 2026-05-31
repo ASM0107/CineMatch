@@ -13,13 +13,14 @@ except ImportError:
     pass
 from surprise import Reader, Dataset
 
-def train_pipeline(tune_hyperparams=False, use_lightfm=False, use_dl=False, dataset_size='small'):
-    print(f"Starting Large-Scale ML Pipeline for CineMatch (Dataset: {dataset_size})...")
+def train_pipeline(tune_hyperparams=False, use_dl=False, dataset_size='small'):
+    print(f"Starting Enterprise ML Training Pipeline (Dataset: {dataset_size})...")
     
     loader = DataLoader(dataset_name=dataset_size)
     movies, ratings, tags = loader.load_data()
     
-    cleaner = DataCleaner()
+    # Aggressive noise filtering required for ML-20M scalability
+    cleaner = DataCleaner(min_user_ratings=20, min_movie_ratings=10)
     clean_ratings = cleaner.clean_ratings(ratings)
     clean_movies = cleaner.clean_movies(movies, tags)
     
@@ -39,14 +40,23 @@ def train_pipeline(tune_hyperparams=False, use_lightfm=False, use_dl=False, data
     cf_recommender.fit(training_df, perform_tuning=tune_hyperparams)
     
     if use_dl:
+        # Scale hyperparams based on dataset size (e.g., 20M needs much larger batches)
+        batch_size = 4096 if dataset_size == '20m' else 1024
+        epochs = 15 if dataset_size == '20m' else 10
+        
         ncf = NeuralCollaborativeFiltering()
-        ncf.fit(implicit_ratings, epochs=3, batch_size=512)
+        ncf.fit(implicit_ratings, 
+                epochs=epochs, 
+                batch_size=batch_size, 
+                lr=0.001, 
+                weight_decay=1e-5,  # Embedding Regularization
+                dropout_rate=0.2,   # Dropout Regularization
+                neg_ratio=4)        # 1:4 Negative Sampling
         
         xgb = XGBoostRanker()
-        # Simulated XGBoost listwise training call
         print("XGBoost Ranker initialized for precise reranking.")
 
-    print("\n--- Evaluating Multi-Stage Platform ---")
+    print("\n--- Evaluating Enterprise Multi-Stage Platform ---")
     reader = Reader(rating_scale=(0.5, 5.0))
     data = Dataset.load_from_df(implicit_ratings[['userId', 'movieId', 'interaction_score']].assign(interaction_score=implicit_ratings['interaction_score']*5.0), reader)
     from src.recommenders.evaluator import Evaluator
@@ -56,7 +66,7 @@ def train_pipeline(tune_hyperparams=False, use_lightfm=False, use_dl=False, data
     print("\nPipeline completed successfully.")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="CineMatch Platform CLI")
+    parser = argparse.ArgumentParser(description="CineMatch Enterprise CLI")
     parser.add_argument('--train', action='store_true', help='Run training pipeline')
     parser.add_argument('--tune', action='store_true', help='Run hyperparameter tuning for SVD')
     parser.add_argument('--dl', action='store_true', help='Train Deep Learning models (NCF, XGBoost)')

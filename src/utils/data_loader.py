@@ -1,62 +1,74 @@
-import os
-import urllib.request
-import zipfile
 import pandas as pd
+import os
+import requests
+import zipfile
+from io import BytesIO
 
 class DataLoader:
-    def __init__(self, dataset_name='small', data_dir='data'):
-        self.dataset_name = dataset_name
+    def __init__(self, data_dir='data', dataset_name='small'):
         self.data_dir = data_dir
+        self.dataset_name = dataset_name
+        self.urls = {
+            'small': 'https://files.grouplens.org/datasets/movielens/ml-latest-small.zip',
+            '1m': 'https://files.grouplens.org/datasets/movielens/ml-1m.zip',
+            '20m': 'https://files.grouplens.org/datasets/movielens/ml-20m.zip'
+        }
         
-        if dataset_name == 'small':
-            self.dataset_url = "https://files.grouplens.org/datasets/movielens/ml-latest-small.zip"
-            self.folder_name = "ml-latest-small"
-        elif dataset_name == '1m':
-            self.dataset_url = "https://files.grouplens.org/datasets/movielens/ml-1m.zip"
-            self.folder_name = "ml-1m"
-        elif dataset_name == '20m':
-            self.dataset_url = "https://files.grouplens.org/datasets/movielens/ml-20m.zip"
-            self.folder_name = "ml-20m"
-        else:
-            raise ValueError("Unsupported dataset. Choose 'small', '1m', or '20m'.")
+    def download_data(self):
+        url = self.urls.get(self.dataset_name)
+        if not url:
+            raise ValueError(f"Dataset {self.dataset_name} not supported.")
             
-        self.zip_path = os.path.join(data_dir, f"{self.folder_name}.zip")
-        self.extracted_dir = os.path.join(data_dir, self.folder_name)
-
-    def download_and_extract(self):
+        zip_name = url.split('/')[-1]
+        folder_name = zip_name.replace('.zip', '')
+        dataset_path = os.path.join(self.data_dir, folder_name)
+        
+        if os.path.exists(dataset_path):
+            print(f"Dataset {self.dataset_name} already exists at {dataset_path}.")
+            return dataset_path
+            
+        print(f"Downloading {self.dataset_name} dataset from {url}...")
         if not os.path.exists(self.data_dir):
             os.makedirs(self.data_dir)
+            
+        response = requests.get(url, stream=True)
+        response.raise_for_status()
         
-        if not os.path.exists(self.extracted_dir):
-            print(f"Downloading dataset from {self.dataset_url}...")
-            urllib.request.urlretrieve(self.dataset_url, self.zip_path)
-            print("Extracting dataset...")
-            with zipfile.ZipFile(self.zip_path, 'r') as zip_ref:
-                zip_ref.extractall(self.data_dir)
-            print("Download and extraction complete.")
-        else:
-            print(f"Dataset {self.dataset_name} already exists.")
+        print(f"Extracting {zip_name} (This may take a while for 20M)...")
+        with zipfile.ZipFile(BytesIO(response.content)) as z:
+            z.extractall(self.data_dir)
+            
+        print("Download and extraction complete.")
+        return dataset_path
 
     def load_data(self):
-        self.download_and_extract()
+        dataset_path = self.download_data()
         
-        # ML-1M uses different delimiters
+        print(f"Loading {self.dataset_name} datasets into memory (Memory Optimized)...")
         if self.dataset_name == '1m':
-            movies_path = os.path.join(self.extracted_dir, "movies.dat")
-            ratings_path = os.path.join(self.extracted_dir, "ratings.dat")
-            movies = pd.read_csv(movies_path, sep='::', engine='python', encoding='latin-1', names=['movieId', 'title', 'genres'])
-            ratings = pd.read_csv(ratings_path, sep='::', engine='python', names=['userId', 'movieId', 'rating', 'timestamp'])
-            tags = pd.DataFrame() # ml-1m has no tags
-        else:
-            movies_path = os.path.join(self.extracted_dir, "movies.csv")
-            ratings_path = os.path.join(self.extracted_dir, "ratings.csv")
-            tags_path = os.path.join(self.extracted_dir, "tags.csv")
-
-            movies = pd.read_csv(movies_path)
-            ratings = pd.read_csv(ratings_path)
-            
+            movies = pd.read_csv(os.path.join(dataset_path, 'movies.dat'), sep='::', engine='python', 
+                                 names=['movieId', 'title', 'genres'], encoding='latin-1')
+            ratings = pd.read_csv(os.path.join(dataset_path, 'ratings.dat'), sep='::', engine='python',
+                                  names=['userId', 'movieId', 'rating', 'timestamp'],
+                                  dtype={'userId': 'int32', 'movieId': 'int32', 'rating': 'float32', 'timestamp': 'int32'})
             tags = pd.DataFrame()
-            if os.path.exists(tags_path):
-                tags = pd.read_csv(tags_path)
-
+        elif self.dataset_name == '20m':
+            movies = pd.read_csv(os.path.join(dataset_path, 'movies.csv'))
+            # Memory efficient loading for 20M
+            ratings = pd.read_csv(os.path.join(dataset_path, 'ratings.csv'),
+                                  dtype={'userId': 'int32', 'movieId': 'int32', 'rating': 'float32', 'timestamp': 'int32'})
+            try:
+                tags = pd.read_csv(os.path.join(dataset_path, 'tags.csv'), 
+                                   dtype={'userId': 'int32', 'movieId': 'int32', 'timestamp': 'int32'})
+            except FileNotFoundError:
+                tags = pd.DataFrame()
+        else:
+            movies = pd.read_csv(os.path.join(dataset_path, 'movies.csv'))
+            ratings = pd.read_csv(os.path.join(dataset_path, 'ratings.csv'))
+            try:
+                tags = pd.read_csv(os.path.join(dataset_path, 'tags.csv'))
+            except FileNotFoundError:
+                tags = pd.DataFrame()
+                
+        print(f"Loaded {len(ratings):,} interactions across {len(movies):,} movies.")
         return movies, ratings, tags
