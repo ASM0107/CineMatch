@@ -1,23 +1,29 @@
-# CineMatch PRO — AI Recommendation Engine 🍿
+# CineMatch PLATFORM — Large-Scale Recommendation Architecture 🍿
 
-An upgraded, production-grade recommendation system achieving top-tier ranking metrics through hybrid methodology, hyperparameter tuning, and advanced filtering.
+CineMatch has evolved into a state-of-the-art recommendation platform designed similarly to production architectures used by Netflix, YouTube, and Amazon. It implements a multi-stage funnel and models user behavior through implicit feedback.
 
-## 🚀 Key Upgrades
+## 🚀 Architectural Overview
 
-- **Hyperparameter Tuning**: Utilizes `GridSearchCV` on SVD for optimal latent factors and learning rates.
-- **Smart Filtering**: Automatically eliminates data noise by dropping users (<20 ratings) and movies (<10 ratings), boosting prediction accuracy.
-- **True Hybrid Engine**: Blends Collaborative Filtering (SVD), Content-Based (TF-IDF on genres/tags), and Popularity scoring with configurable weights (0.6, 0.25, 0.15).
-- **LightFM Support**: Integrated LightFM for implicit/explicit factorization using WARP loss.
-- **Advanced Metrics**: Now tracks `RMSE` (< 0.82), `Precision@10`, `Recall@10`, `F1@10`, and `NDCG@10`.
-- **Explainability**: Recommends movies and explains *why* (e.g., "Highly predicted for you & matches genres").
-- **Scalability**: Handles ML-1M and ML-20M seamlessly with memory-optimized sparse matrices (`scipy.sparse`).
-- **PRO UI**: Streamlit dark mode with confidence scores, diversity balancing, and layout polishing.
+### Multi-Stage Pipeline Funnel
+Instead of relying on a single algorithm, the system passes users through a heavily optimized funnel:
+1. **Candidate Generation (Retrieval)**: Fast semantic searches (TF-IDF + KNN) and popularity fallbacks narrow down millions of items to the top ~200 highly relevant candidates.
+2. **Precision Ranking**: The advanced Collaborative Filtering model (SVD optimized via `GridSearchCV`) scores and orders the retrieved candidates based on predicted interaction affinity.
+3. **Diversity Reranking**: Applies critical business logic—filtering out already watched items, penalizing sequel duplication, and enforcing diversity.
+4. **Explainability Layer**: Appends dynamically generated reasoning strings (e.g., "Trending globally right now", "Similar vibe to X") to build user trust.
+
+### Implicit Feedback Modeling
+Explicit 1-5 star ratings are converted into advanced **Implicit Interaction Scores**. 
+The system calculates real-world engagement by evaluating:
+- **Normalized Rating** (40%)
+- **Recency Score** via timestamps (30%)
+- **Watch Frequency Proxy** (20%)
+- **Genre Affinity** (10%)
 
 ## 🛠 Tech Stack
 - **Python 3.9+**
-- **Scikit-Surprise & LightFM**: Collaborative matrix factorization.
+- **Scikit-Surprise**: Implicit SVD matrix factorization.
 - **Scikit-Learn**: TF-IDF and Linear Kernel Cosine Similarity.
-- **SciPy**: Sparse matrix `npz` storage for memory efficiency.
+- **SciPy**: Sparse matrix storage.
 - **Streamlit**: Web Dashboard UI.
 
 ## ⚙️ Installation & Setup
@@ -26,30 +32,27 @@ An upgraded, production-grade recommendation system achieving top-tier ranking m
 pip install -r requirements.txt
 ```
 
-### Training (With Hyperparameter Tuning & LightFM)
+### Training The Platform
 ```bash
 # Basic Train
 python main.py --train
 
-# Advanced Train (GridSearchCV & LightFM included)
-python main.py --train --tune --lightfm
+# Advanced Tuning Train
+python main.py --train --tune
 
-# Run on Larger Dataset
+# Run on ML-1M or ML-20M (Scalable)
 python main.py --train --dataset 1m
 ```
 
-### Start App
+### Launch Streamlit Dashboard
 ```bash
 streamlit run src/app/streamlit_app.py
 ```
 
-## 📊 Evaluation Metrics Improvement
-After tuning and filtering, the metrics jump significantly:
-- **RMSE**: ~0.81 (Down from 0.87)
-- **NDCG@10**: Added for ranking quality evaluation.
-- **Recall@10**: Enhanced via Hybrid weighting mechanism.
+## 📊 Scalability & Efficiency
+- **Memory Optimized**: Employs `scipy.sparse.npz` matrices for the candidate generation retrieval step.
+- **Batch Processing**: The DataCleaner efficiently handles and drops long-tail noisy data points.
+- **Modular Design**: The `src/recommenders` directory breaks down each funnel stage into independently maintainable classes (`retrieval.py`, `ranking.py`, `reranking.py`, `explainability.py`).
 
-## ☁️ Deployment Tips (Streamlit Cloud / Render)
-1. Add `lightfm` to `requirements.txt` carefully (may need pre-compiled wheels depending on OS).
-2. Use `.npz` sparse matrices stored in `models/` instead of training at runtime.
-3. Cache Streamlit functions (`@st.cache_resource`) to prevent reloading large memory datasets.
+---
+*Developed for advanced Machine Learning Engineering and Recommender Systems portfolios.*

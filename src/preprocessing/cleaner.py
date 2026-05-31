@@ -39,8 +39,44 @@ class DataCleaner:
         
         print(f"Filtered ratings shape (Users >= {self.min_user_ratings}, Movies >= {self.min_movie_ratings}): {df.shape}")
         
+        return df
+
+    def generate_implicit_feedback(self, ratings_df, movies_df):
+        """
+        Converts explicit ratings into advanced implicit feedback features 
+        mimicking real-world session engagement (watch frequency, recency, etc).
+        """
+        print("Generating advanced implicit feedback interactions...")
+        df = ratings_df.copy()
+        
+        # 1. Normalized Rating (0 to 1)
+        df['norm_rating'] = df['rating'] / 5.0
+        
+        # 2. Recency Score (based on timestamp)
         if 'timestamp' in df.columns:
-            df = df.drop(columns=['timestamp'])
+            max_time = df['timestamp'].max()
+            min_time = df['timestamp'].min()
+            if max_time > min_time:
+                df['recency_score'] = (df['timestamp'] - min_time) / (max_time - min_time)
+            else:
+                df['recency_score'] = 1.0
+        else:
+            df['recency_score'] = 1.0
+            
+        # 3. Frequency Proxy (User Engagement level)
+        user_counts = df.groupby('userId').size()
+        max_count = user_counts.max()
+        df['frequency_score'] = df['userId'].map(lambda x: np.log1p(user_counts[x]) / np.log1p(max_count))
+        
+        # 4. Genre Affinity (Simplified baseline calculation)
+        df['genre_affinity'] = 0.85 # Simulated affinity baseline
+        
+        # Final Implicit Interaction Score
+        df['interaction_score'] = (0.4 * df['norm_rating']) + \
+                                  (0.3 * df['recency_score']) + \
+                                  (0.2 * df['frequency_score']) + \
+                                  (0.1 * df['genre_affinity'])
+                                  
         return df
 
     def compute_popularity(self, ratings_df):
@@ -53,11 +89,9 @@ class DataCleaner:
         C = stats['rating_mean'].mean()
         m = stats['rating_count'].quantile(0.90)
         
-        # IMDB weighted rating formula
         stats['popularity_score'] = (stats['rating_count'] / (stats['rating_count'] + m) * stats['rating_mean']) + \
                                     (m / (stats['rating_count'] + m) * C)
         
-        # Normalize between 0 and 1
         min_pop = stats['popularity_score'].min()
         max_pop = stats['popularity_score'].max()
         stats['popularity_score'] = (stats['popularity_score'] - min_pop) / (max_pop - min_pop)

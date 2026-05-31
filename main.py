@@ -11,7 +11,7 @@ except ImportError:
 from surprise import Reader, Dataset
 
 def train_pipeline(tune_hyperparams=False, use_lightfm=False, dataset_size='small'):
-    print(f"Starting ML Pipeline for CineMatch (Dataset: {dataset_size})...")
+    print(f"Starting Multi-Stage ML Pipeline for CineMatch (Dataset: {dataset_size})...")
     
     loader = DataLoader(dataset_name=dataset_size)
     movies, ratings, tags = loader.load_data()
@@ -20,7 +20,10 @@ def train_pipeline(tune_hyperparams=False, use_lightfm=False, dataset_size='smal
     clean_ratings = cleaner.clean_ratings(ratings)
     clean_movies = cleaner.clean_movies(movies, tags)
     
-    pop_stats = cleaner.compute_popularity(clean_ratings)
+    # Implicit Feedback Generation
+    implicit_ratings = cleaner.generate_implicit_feedback(clean_ratings, clean_movies)
+    
+    pop_stats = cleaner.compute_popularity(implicit_ratings)
     
     import os
     if not os.path.exists('models'):
@@ -31,16 +34,19 @@ def train_pipeline(tune_hyperparams=False, use_lightfm=False, dataset_size='smal
     cb_recommender.fit(clean_movies)
     
     cf_recommender = CollaborativeRecommender()
-    cf_recommender.fit(clean_ratings, perform_tuning=tune_hyperparams)
+    # We will train on the implicit interaction score mapped back to the 0.5-5.0 scale for Surprise
+    training_df = implicit_ratings.copy()
+    training_df['rating'] = training_df['interaction_score'] * 5.0
+    cf_recommender.fit(training_df, perform_tuning=tune_hyperparams)
     
     if use_lightfm:
         lfm = LightFMRecommender()
-        lfm.fit(clean_ratings, clean_movies)
+        lfm.fit(implicit_ratings, clean_movies)
     
-    # Evaluate SVD
-    print("\n--- Evaluating Collaborative Filtering (SVD) ---")
+    # Evaluate SVD on the newly structured data
+    print("\n--- Evaluating Advanced Collaborative Ranking ---")
     reader = Reader(rating_scale=(0.5, 5.0))
-    data = Dataset.load_from_df(clean_ratings[['userId', 'movieId', 'rating']], reader)
+    data = Dataset.load_from_df(implicit_ratings[['userId', 'movieId', 'interaction_score']].assign(interaction_score=implicit_ratings['interaction_score']*5.0), reader)
     from src.recommenders.evaluator import Evaluator
     evaluator = Evaluator(cf_recommender.algo, data)
     metrics = evaluator.evaluate()
