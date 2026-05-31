@@ -3,7 +3,6 @@ import pandas as pd
 import os
 import sys
 
-# Add project root to sys.path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 from src.utils.data_loader import DataLoader
@@ -12,58 +11,24 @@ from src.recommenders.content_based import ContentBasedRecommender
 from src.recommenders.collaborative import CollaborativeRecommender
 from src.recommenders.hybrid import HybridRecommender
 
-st.set_page_config(page_title="CineMatch - AI Movie Recommender", page_icon="🎬", layout="wide")
+st.set_page_config(page_title="CineMatch PRO - AI Movie Recommender", page_icon="🍿", layout="wide")
 
-# Custom CSS for modern UI
+# Modern Dark Mode CSS
 st.markdown("""
     <style>
-    .main {
-        background-color: #0e1117;
-        color: #fafafa;
-    }
-    .stButton>button {
-        background-color: #e50914;
-        color: white;
-        border-radius: 5px;
-        border: none;
-        padding: 10px 24px;
-        transition: all 0.3s ease 0s;
-    }
-    .stButton>button:hover {
-        background-color: #f40612;
-        transform: translateY(-2px);
-    }
+    .main { background-color: #121212; color: #ffffff; }
+    .stButton>button { background-color: #E50914; color: white; border: none; border-radius: 8px; padding: 10px 24px; font-weight: bold; }
+    .stButton>button:hover { background-color: #f40612; transform: scale(1.05); }
     .movie-card {
-        background-color: #1f2937;
-        padding: 1.5rem;
-        border-radius: 10px;
-        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
-        margin-bottom: 1rem;
-        border: 1px solid #374151;
-        transition: transform 0.2s;
+        background-color: #1E1E1E; padding: 20px; border-radius: 12px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.5); margin-bottom: 20px;
+        border: 1px solid #333; transition: all 0.3s;
     }
-    .movie-card:hover {
-        transform: translateY(-5px);
-        border-color: #e50914;
-    }
-    .movie-title {
-        font-size: 1.2rem;
-        font-weight: bold;
-        color: #fff;
-        margin-bottom: 0.5rem;
-    }
-    .movie-genres {
-        color: #9ca3af;
-        font-size: 0.9rem;
-        margin-bottom: 0.5rem;
-    }
-    .movie-score {
-        color: #fbbf24;
-        font-weight: bold;
-    }
-    h1, h2, h3 {
-        color: #e50914 !important;
-    }
+    .movie-card:hover { transform: translateY(-5px); border-color: #E50914; box-shadow: 0 8px 15px rgba(229, 9, 20, 0.3); }
+    .movie-title { font-size: 1.3rem; font-weight: 800; color: #fff; margin-bottom: 5px; }
+    .movie-genres { color: #aaa; font-size: 0.85rem; margin-bottom: 10px; }
+    .movie-score { color: #00E676; font-weight: 700; font-size: 0.9rem; }
+    .movie-expl { color: #FFB300; font-size: 0.8rem; font-style: italic; margin-top: 10px; border-top: 1px solid #333; padding-top: 5px;}
     </style>
 """, unsafe_allow_html=True)
 
@@ -72,22 +37,26 @@ def load_and_prep_data():
     loader = DataLoader()
     movies, ratings, tags = loader.load_data()
     cleaner = DataCleaner()
-    clean_movies = cleaner.clean_movies(movies, tags)
     clean_ratings = cleaner.clean_ratings(ratings)
-    return clean_movies, clean_ratings
+    clean_movies = cleaner.clean_movies(movies, tags)
+    
+    pop_path = 'models/popularity.csv'
+    if os.path.exists(pop_path):
+        pop_stats = pd.read_csv(pop_path)
+    else:
+        pop_stats = cleaner.compute_popularity(clean_ratings)
+    return clean_movies, clean_ratings, pop_stats
 
 @st.cache_resource
-def load_models(_movies):
+def load_models(_movies, _pop_stats):
     cb = ContentBasedRecommender()
     cb.load_model(_movies)
-    
     cf = CollaborativeRecommender()
     cf.load_model()
-    
-    hybrid = HybridRecommender(cb, cf)
+    hybrid = HybridRecommender(cb, cf, _pop_stats)
     return cb, cf, hybrid
 
-def display_movie_cards(recommendations_df, score_column=None):
+def display_movie_cards(recommendations_df, score_column=None, show_expl=False):
     if recommendations_df.empty:
         st.warning("No recommendations found.")
         return
@@ -98,100 +67,84 @@ def display_movie_cards(recommendations_df, score_column=None):
             score_text = ""
             if score_column:
                 score_val = getattr(row, score_column)
-                score_text = f"Score: {score_val:.2f}"
+                if score_column in ['hybrid_score', 'similarity_score', 'popularity_score']:
+                    score_text = f"Confidence: {int(score_val * 100)}%"
+                else:
+                    score_text = f"Pred Rating: {score_val:.1f} ★"
+            
+            expl_text = ""
+            if show_expl and hasattr(row, 'explanation'):
+                expl_text = f"<div class='movie-expl'>💡 {row.explanation}</div>"
                 
             st.markdown(f"""
             <div class="movie-card">
                 <div class="movie-title">{row.title}</div>
                 <div class="movie-genres">{row.genres}</div>
                 <div class="movie-score">{score_text}</div>
+                {expl_text}
             </div>
             """, unsafe_allow_html=True)
 
 def main():
-    st.title("🎬 CineMatch")
-    st.markdown("### Your AI-Powered Movie Recommendation Engine")
+    st.title("🍿 CineMatch PRO")
+    st.markdown("### Next-Gen AI Recommendation System")
     
-    with st.spinner("Loading AI Models and Data..."):
-        try:
-            movies, ratings = load_and_prep_data()
-            cb, cf, hybrid = load_models(movies)
-        except Exception as e:
-            st.error(f"Error loading models. Please run `python main.py --train` first. Details: {e}")
-            return
+    try:
+        movies, ratings, pop_stats = load_and_prep_data()
+        cb, cf, hybrid = load_models(movies, pop_stats)
+    except Exception as e:
+        st.error(f"Models not trained yet. Run `python main.py --train` first. Error: {e}")
+        return
 
-    st.sidebar.header("🔍 Options")
+    st.sidebar.header("🎛 Control Panel")
     rec_type = st.sidebar.radio(
-        "Choose Recommendation Type:",
-        ("Hybrid (Personalized + Similar)", "Content-Based (Similar Movies)", "Collaborative (For You)", "Top Trending")
+        "Explore Categories:",
+        ("🏆 Hybrid (Best For You)", "📈 Top Trending", "🎭 Content Similar", "✨ Pure Collaborative")
     )
     
-    # Simulate User Login
     all_users = sorted(ratings['userId'].unique())
-    selected_user = st.sidebar.selectbox("👤 Simulate User Login:", all_users, index=0)
+    selected_user = st.sidebar.selectbox("👤 Select User:", all_users, index=0)
     
     st.sidebar.markdown("---")
-    st.sidebar.info("CineMatch uses Machine Learning to find the perfect movie for your night.")
 
-    if rec_type == "Top Trending":
-        st.subheader("🔥 Top Trending Movies")
-        # Simple popularity metric: most rated and high average rating
-        popular_movies = ratings.groupby('movieId').agg(
-            rating_count=('rating', 'count'),
-            rating_mean=('rating', 'mean')
-        ).reset_index()
-        # Filter movies with at least 50 ratings
-        popular_movies = popular_movies[popular_movies['rating_count'] > 50]
-        # Calculate a bayesian average or simple sort
-        popular_movies = popular_movies.sort_values(by='rating_mean', ascending=False).head(10)
-        trending = pd.merge(popular_movies, movies, on='movieId', how='left')
-        display_movie_cards(trending, score_column='rating_mean')
+    if rec_type == "📈 Top Trending":
+        st.subheader("🔥 Global Popularity & Trends")
+        trending = pop_stats.sort_values(by='popularity_score', ascending=False).head(15)
+        trending = pd.merge(trending, movies, on='movieId', how='left')
+        display_movie_cards(trending, score_column='popularity_score')
 
-    elif rec_type == "Content-Based (Similar Movies)":
-        st.subheader("🍿 Find Similar Movies")
-        selected_movie = st.selectbox("Type or select a movie you like:", movies['title'].unique())
-        
-        if st.button("Get Recommendations"):
-            with st.spinner(f"Finding movies similar to '{selected_movie}'..."):
-                recs = cb.recommend(selected_movie, top_n=10)
-                display_movie_cards(recs, score_column='similarity_score')
+    elif rec_type == "🎭 Content Similar":
+        st.subheader("🍿 Find Similar Vibes")
+        selected_movie = st.selectbox("Search a movie:", movies['title'].unique())
+        if st.button("Generate Matrix"):
+            recs = cb.recommend(selected_movie, top_n=10)
+            display_movie_cards(recs, score_column='similarity_score')
 
-    elif rec_type == "Collaborative (For You)":
-        st.subheader(f"✨ Personalized Picks for User #{selected_user}")
+    elif rec_type == "✨ Pure Collaborative":
+        st.subheader(f"✨ SVD Predictions for User {selected_user}")
+        if st.button("Predict"):
+            recs = cf.recommend(selected_user, movies, ratings, top_n=10)
+            display_movie_cards(recs, score_column='predicted_rating')
+
+    elif rec_type == "🏆 Hybrid (Best For You)":
+        st.subheader("🔮 Hybrid Smart Engine (Configurable)")
+        selected_movie = st.selectbox("A movie you recently enjoyed:", movies['title'].unique())
         
-        user_history = ratings[ratings['userId'] == selected_user]
-        user_history_merged = pd.merge(user_history, movies, on='movieId').sort_values(by='rating', ascending=False)
-        
-        with st.expander("View your highly rated movies"):
-            st.dataframe(user_history_merged[['title', 'genres', 'rating']].head(10))
+        with st.expander("⚙️ Adjust Recommendation Weights"):
+            w_collab = st.slider("User Taste (Collaborative)", 0.0, 1.0, 0.6)
+            w_content = st.slider("Similarity (Content)", 0.0, 1.0, 0.25)
+            w_pop = st.slider("Popularity Boost", 0.0, 1.0, 0.15)
             
-        if st.button("Generate My Picks"):
-            with st.spinner("Crunching the numbers with SVD..."):
-                recs = cf.recommend(selected_user, movies, ratings, top_n=10)
-                display_movie_cards(recs, score_column='predicted_rating')
-
-    elif rec_type == "Hybrid (Personalized + Similar)":
-        st.subheader("🔮 Hybrid Smart Recommendations")
-        st.markdown("Combines **what you watch** (Collaborative) with **movie features** (Content-Based)!")
-        
-        selected_movie = st.selectbox("Pick a movie you recently enjoyed:", movies['title'].unique())
-        
-        col1, col2 = st.columns(2)
-        content_weight = col1.slider("Content Weight (Similarity)", 0.0, 1.0, 0.5)
-        collab_weight = col2.slider("Collaborative Weight (User Taste)", 0.0, 1.0, 0.5)
-        
-        if st.button("Discover Magic"):
-            with st.spinner("Blending Content-Based and Collaborative Filtering..."):
-                recs = hybrid.recommend(
-                    user_id=selected_user,
-                    title=selected_movie,
-                    movies_df=movies,
-                    ratings_df=ratings,
-                    content_weight=content_weight,
-                    collab_weight=collab_weight,
-                    top_n=10
-                )
-                display_movie_cards(recs, score_column='hybrid_score')
+        if st.button("Discover Your Next Favorite"):
+            recs = hybrid.recommend(
+                user_id=selected_user,
+                title=selected_movie,
+                movies_df=movies,
+                ratings_df=ratings,
+                weights=(w_collab, w_content, w_pop),
+                top_n=10
+            )
+            display_movie_cards(recs, score_column='hybrid_score', show_expl=True)
 
 if __name__ == "__main__":
     main()

@@ -1,56 +1,82 @@
 import pandas as pd
+import numpy as np
 
 class HybridRecommender:
-    def __init__(self, content_recommender, collaborative_recommender):
+    def __init__(self, content_recommender, collaborative_recommender, pop_stats):
         self.content_recommender = content_recommender
         self.collaborative_recommender = collaborative_recommender
+        self.pop_stats = pop_stats
 
-    def recommend(self, user_id, title, movies_df, ratings_df, content_weight=0.5, collab_weight=0.5, top_n=10):
+    def recommend(self, user_id, title, movies_df, ratings_df, weights=(0.6, 0.25, 0.15), top_n=10):
         """
-        Hybrid recommendation:
-        1. Get top similar movies based on content (e.g., top 50).
-        2. Predict user rating for these movies using Collaborative model.
-        3. Combine similarity score and predicted rating to get final score.
+        Weights: (collaborative_score, content_score, popularity_score)
         """
-        # 1. Content-based candidates
-        content_recs = self.content_recommender.recommend(title, top_n=50)
+        w_collab, w_content, w_pop = weights
+        
+        # 1. Content-based candidates (get more candidates to ensure diversity)
+        content_recs = self.content_recommender.recommend(title, top_n=100)
         
         if content_recs.empty:
-            # Fallback to collaborative only if title not found
+            # Cold-start / Not found
             return self.collaborative_recommender.recommend(user_id, movies_df, ratings_df, top_n=top_n)
             
-        # 2. Collaborative predictions on candidates
-        hybrid_scores = []
         user_ratings = ratings_df[ratings_df['userId'] == user_id]
-        watched_movies = user_ratings['movieId'].tolist()
+        watched_movies = set(user_ratings['movieId'].tolist())
 
+        hybrid_scores = []
         for _, row in content_recs.iterrows():
             movie_id = row['movieId']
-            sim_score = row['similarity_score']
-            
-            # Penalize or remove already watched movies
             if movie_id in watched_movies:
                 continue
                 
+            sim_score = row['similarity_score']  # [0, 1]
+            
+            # Collab Score
             pred_rating = self.collaborative_recommender.predict_rating(user_id, movie_id)
+            norm_rating = pred_rating / 5.0  # Normalize to [0, 1] roughly
             
-            # Normalize scores roughly (similarity is 0-1, rating is 0.5-5.0)
-            norm_sim = sim_score
-            norm_rating = pred_rating / 5.0
+            # Popularity Score
+            pop_score = 0.0
+            if movie_id in self.pop_stats['movieId'].values:
+                pop_score = self.pop_stats[self.pop_stats['movieId'] == movie_id]['popularity_score'].values[0]
             
-            final_score = (content_weight * norm_sim) + (collab_weight * norm_rating)
+            final_score = (w_collab * norm_rating) + (w_content * sim_score) + (w_pop * pop_score)
+            
+            # Basic Explanation
+            explanation = f"Matches '{title}' genres/tags."
+            if pred_rating > 4.0:
+                explanation = f"Highly predicted for you & matches '{title}'."
+            if pop_score > 0.8:
+                explanation = f"Trending now & matches '{title}'."
+            
             hybrid_scores.append({
                 'movieId': movie_id,
                 'title': row['title'],
                 'genres': row['genres'],
                 'similarity_score': sim_score,
                 'predicted_rating': pred_rating,
-                'hybrid_score': final_score
+                'popularity_score': pop_score,
+                'hybrid_score': final_score,
+                'explanation': explanation
             })
             
         hybrid_df = pd.DataFrame(hybrid_scores)
         if hybrid_df.empty:
             return pd.DataFrame()
             
-        hybrid_df = hybrid_df.sort_values(by='hybrid_score', ascending=False).head(top_n)
-        return hybrid_df
+        # Sort and select top N
+        hybrid_df = hybrid_df.sort_values(by='hybrid_score', ascending=False).head(top_n * 2)
+        
+        # Diversity balancing: avoid returning movies with the exact same title prefix (like "Harry Potter 1, 2, 3")
+        # A simple approach: keep track of prefixes
+        final_recs = []
+        seen_prefixes = set()
+        for _, row in hybrid_df.iterrows():
+            prefix = row['title'][:10].lower()
+            if prefix not in seen_prefixes:
+                seen_prefixes.add(prefix)
+                final_recs.append(row)
+            if len(final_recs) == top_n:
+                break
+                
+        return pd.DataFrame(final_recs)
