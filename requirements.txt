@@ -6,3 +6,11 @@ scikit-surprise
 joblib
 requests
 scipy
+torch
+faiss-cpu
+xgboost
+umap-learn
+matplotlib
+seaborn
+fastapi
+uvicorn
