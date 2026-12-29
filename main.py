@@ -35,9 +35,14 @@ def train_pipeline(tune_hyperparams=False, use_dl=False, dataset_size='small'):
     cb_recommender.fit(clean_movies)
     
     cf_recommender = CollaborativeRecommender()
-    training_df = implicit_ratings.copy()
-    training_df['rating'] = training_df['interaction_score'] * 5.0
-    cf_recommender.fit(training_df, perform_tuning=tune_hyperparams)
+    # Avoid .copy() to save RAM on 20M dataset
+    implicit_ratings['rating'] = implicit_ratings['interaction_score'] * 5.0
+    
+    if dataset_size == '20m':
+        print("Sampling 2.5 million ratings for Surprise SVD to prevent RAM exhaustion...")
+        cf_recommender.fit(implicit_ratings.sample(n=2500000, random_state=42), perform_tuning=tune_hyperparams)
+    else:
+        cf_recommender.fit(implicit_ratings, perform_tuning=tune_hyperparams)
     
     if use_dl:
         # Scale hyperparams based on dataset size (e.g., 20M needs much larger batches)
